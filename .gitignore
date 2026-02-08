@@ -1,0 +1,25 @@
+# Build artifacts
+target/
+artifacts/
+
+# Node modules
+node_modules/
+
+# Environment
+.env
+.env.local
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Solana
+test-ledger/
+.anchor/
+
+# Logs
+*.log
