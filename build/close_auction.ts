@@ -1,0 +1,1 @@
+export type CloseAuction = {"name":"close_auction","inputs":[{"content":[{"size_in_bits":64,"type":"u64"},{"size_in_bits":64,"type":"u64"},{"size_in_bits":32,"type":"u32"},{"size_in_bits":8,"type":"u8"}],"type":"struct"}],"outputs":[{"content":[{"size_in_bits":64,"type":"u64"},{"size_in_bits":64,"type":"u64"},{"size_in_bits":32,"type":"u32"}],"type":"struct"}]}

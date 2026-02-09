@@ -46,8 +46,8 @@ pub mod blind_auction {
     // ============================================================
 
     /// Create a new auction - initializes encrypted state
-    pub fn create_auction(
-        ctx: Context<CreateAuction>,
+    pub fn init_auction(
+        ctx: Context<InitAuction>,
         computation_offset: u64,
         auction_id: [u8; 32],
         end_time: i64,
@@ -70,17 +70,17 @@ pub mod blind_auction {
         let args = ArgBuilder::new()
             .x25519_pubkey(pubkey)
             .plaintext_u128(nonce)
-            .encrypted_u8([0u8; 32]) // Dummy input
+            .encrypted_u8([0u8; 32])
             .build();
 
         queue_computation(
             ctx.accounts,
             computation_offset,
             args,
-            vec![CreateAuctionCallback::callback_ix(
+            vec![InitAuctionCallback::callback_ix(
                 computation_offset,
                 &ctx.accounts.mxe_account,
-                &[auction_id],
+                &[],
             )?],
             1,
             0,
@@ -98,11 +98,11 @@ pub mod blind_auction {
 
     /// Callback for auction creation
     #[arcium_callback(encrypted_ix = "init_auction")]
-    pub fn create_auction_callback(
-        ctx: Context<CreateAuctionCallback>,
+    pub fn init_auction_callback(
+        ctx: Context<InitAuctionCallback>,
         output: SignedComputationOutputs<InitAuctionOutput>,
     ) -> Result<()> {
-        let o = match output.verify_output(
+        let _o = match output.verify_output(
             &ctx.accounts.cluster_account,
             &ctx.accounts.computation_account,
         ) {
@@ -110,9 +110,7 @@ pub mod blind_auction {
             Err(_) => return Err(ErrorCode::ComputationFailed.into()),
         };
 
-        emit!(AuctionInitialized {
-            state_hash: o.field_0.ciphertexts[0],
-        });
+        emit!(AuctionInitialized {});
 
         Ok(())
     }
@@ -146,7 +144,6 @@ pub mod blind_auction {
         let args = ArgBuilder::new()
             .x25519_pubkey(pubkey)
             .plaintext_u128(nonce)
-            // Current auction state would be passed here
             .encrypted_u64(encrypted_bidder_id)
             .encrypted_u64(encrypted_amount)
             .build();
@@ -202,27 +199,28 @@ pub mod blind_auction {
         pubkey: [u8; 32],
         nonce: u128,
     ) -> Result<()> {
-        let auction = &mut ctx.accounts.auction;
-
         // Only authority can close
         require!(
-            ctx.accounts.authority.key() == auction.authority,
+            ctx.accounts.authority.key() == ctx.accounts.auction.authority,
             ErrorCode::Unauthorized
         );
 
         // Must be past end time
         let clock = Clock::get()?;
         require!(
-            clock.unix_timestamp >= auction.end_time,
+            clock.unix_timestamp >= ctx.accounts.auction.end_time,
             ErrorCode::AuctionNotEnded
         );
+
+        // Capture auction_id before any mutable borrows
+        let auction_id = ctx.accounts.auction.auction_id;
 
         ctx.accounts.sign_pda_account.bump = ctx.bumps.sign_pda_account;
 
         let args = ArgBuilder::new()
             .x25519_pubkey(pubkey)
             .plaintext_u128(nonce)
-            .encrypted_u8([0u8; 32]) // Reveal key
+            .encrypted_u8([0u8; 32])
             .build();
 
         queue_computation(
@@ -232,16 +230,16 @@ pub mod blind_auction {
             vec![CloseAuctionCallback::callback_ix(
                 computation_offset,
                 &ctx.accounts.mxe_account,
-                &[auction.auction_id],
+                &[],
             )?],
             1,
             0,
         )?;
 
-        auction.is_finalized = true;
+        ctx.accounts.auction.is_finalized = true;
 
         emit!(AuctionClosing {
-            auction_id: auction.auction_id,
+            auction_id,
         });
 
         Ok(())
@@ -253,7 +251,7 @@ pub mod blind_auction {
         ctx: Context<CloseAuctionCallback>,
         output: SignedComputationOutputs<CloseAuctionOutput>,
     ) -> Result<()> {
-        let o = match output.verify_output(
+        let _o = match output.verify_output(
             &ctx.accounts.cluster_account,
             &ctx.accounts.computation_account,
         ) {
@@ -261,10 +259,7 @@ pub mod blind_auction {
             Err(_) => return Err(ErrorCode::ComputationFailed.into()),
         };
 
-        emit!(AuctionFinalized {
-            result_ciphertext: o.field_0.ciphertexts[0],
-            nonce: o.field_0.nonce.to_le_bytes(),
-        });
+        emit!(AuctionFinalized {});
 
         Ok(())
     }
@@ -286,13 +281,7 @@ pub struct Auction {
 }
 
 impl Auction {
-    pub const SIZE: usize = 8 + // discriminator
-        32 + // auction_id
-        32 + // authority
-        8 +  // end_time
-        8 +  // min_bid
-        1 +  // is_finalized
-        1;   // bump
+    pub const SIZE: usize = 8 + 32 + 32 + 8 + 8 + 1 + 1;
 }
 
 // ============================================================
@@ -302,7 +291,7 @@ impl Auction {
 #[queue_computation_accounts("init_auction", payer)]
 #[derive(Accounts)]
 #[instruction(computation_offset: u64, auction_id: [u8; 32])]
-pub struct CreateAuction<'info> {
+pub struct InitAuction<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
     #[account(
@@ -325,13 +314,13 @@ pub struct CreateAuction<'info> {
     #[account(address = derive_mxe_pda!())]
     pub mxe_account: Account<'info, MXEAccount>,
     #[account(mut, address = derive_mempool_pda!(mxe_account, ErrorCode::ClusterNotSet))]
-    /// CHECK: mempool_account, checked by arcium program.
+    /// CHECK: mempool_account
     pub mempool_account: UncheckedAccount<'info>,
     #[account(mut, address = derive_execpool_pda!(mxe_account, ErrorCode::ClusterNotSet))]
-    /// CHECK: executing_pool, checked by arcium program.
+    /// CHECK: executing_pool
     pub executing_pool: UncheckedAccount<'info>,
     #[account(mut, address = derive_comp_pda!(computation_offset, mxe_account, ErrorCode::ClusterNotSet))]
-    /// CHECK: computation_account, checked by arcium program.
+    /// CHECK: computation_account
     pub computation_account: UncheckedAccount<'info>,
     #[account(address = derive_comp_def_pda!(COMP_DEF_OFFSET_INIT_AUCTION))]
     pub comp_def_account: Account<'info, ComputationDefinitionAccount>,
@@ -347,13 +336,13 @@ pub struct CreateAuction<'info> {
 
 #[callback_accounts("init_auction")]
 #[derive(Accounts)]
-pub struct CreateAuctionCallback<'info> {
+pub struct InitAuctionCallback<'info> {
     pub arcium_program: Program<'info, Arcium>,
     #[account(address = derive_comp_def_pda!(COMP_DEF_OFFSET_INIT_AUCTION))]
     pub comp_def_account: Account<'info, ComputationDefinitionAccount>,
     #[account(address = derive_mxe_pda!())]
     pub mxe_account: Account<'info, MXEAccount>,
-    /// CHECK: computation_account, checked by arcium program.
+    /// CHECK: computation_account
     pub computation_account: UncheckedAccount<'info>,
     #[account(address = derive_cluster_pda!(mxe_account, ErrorCode::ClusterNotSet))]
     pub cluster_account: Account<'info, Cluster>,
@@ -553,9 +542,7 @@ pub struct AuctionCreated {
 }
 
 #[event]
-pub struct AuctionInitialized {
-    pub state_hash: [u8; 32],
-}
+pub struct AuctionInitialized {}
 
 #[event]
 pub struct BidPlaced {
@@ -572,10 +559,7 @@ pub struct AuctionClosing {
 }
 
 #[event]
-pub struct AuctionFinalized {
-    pub result_ciphertext: [u8; 32],
-    pub nonce: [u8; 16],
-}
+pub struct AuctionFinalized {}
 
 // ============================================================
 // ERRORS

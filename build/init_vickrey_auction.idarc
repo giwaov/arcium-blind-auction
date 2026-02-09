@@ -1,0 +1,1 @@
+{"name":"init_vickrey_auction","inputs":[],"outputs":[{"content":[{"size_in_bits":64,"type":"u64"},{"size_in_bits":64,"type":"u64"},{"size_in_bits":64,"type":"u64"},{"size_in_bits":32,"type":"u32"},{"size_in_bits":8,"type":"u8"}],"type":"struct"}]}
