@@ -8,11 +8,14 @@ skip-lint = false
 [programs.localnet]
 blind_auction = "EGePzFcrUy9d9uxQk7eutiAjUK1kbXHs8FydhMTZWJXX"
 
+[programs.devnet]
+blind_auction = "EGePzFcrUy9d9uxQk7eutiAjUK1kbXHs8FydhMTZWJXX"
+
 [registry]
 url = "https://api.apr.dev"
 
 [provider]
-cluster = "localnet"
+cluster = "devnet"
 wallet = "~/.config/solana/id.json"
 
 [scripts]
